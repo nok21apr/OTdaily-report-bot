@@ -146,34 +146,53 @@ const WEB_CONFIG = {
         }
 
 
-        // --- 3.3 & 3.4 คำนวณวันที่เป็นปี พ.ศ. (DD/MM/BBBB) ---
-        const now = new Date();
-        const dd = String(now.getDate()).padStart(2, '0');
-        const mm = String(now.getMonth() + 1).padStart(2, '0');
-        const buddhistYear = now.getFullYear() + 543; // แปลง 2026 -> 2569
-
-        const fromDateStr = `01/${mm}/${buddhistYear}`; // 01/12/2569
-        const toDateStr = `${dd}/${mm}/${buddhistYear}`; // 15/12/2569
-
-        // กรอก FROM Date
-        console.log(`   Handling "From Date" Input (${fromDateStr})...`);
+        // --- 3.3 FROM Date Input Sequence ---
+        console.log('   Handling "From Date" Input...');
         const fromDateSelector = '#ctl00_ContentPlaceHolder1_txtFromDate';
         await page.waitForSelector(fromDateSelector);
-        await page.click(fromDateSelector, { clickCount: 3 }); // เลือกทั้งหมดในช่อง
-        await page.keyboard.press('Backspace');
-        await page.type(fromDateSelector, fromDateStr, { delay: 50 });
-        await page.keyboard.press('Tab');
+
+        // Click Offset x: 128, y: 18
+        await page.click(fromDateSelector, { offset: { x: 128, y: 18 } });
         await new Promise(r => setTimeout(r, 500));
 
-        // กรอก TO Date
-        console.log(`   Handling "To Date" Input (${toDateStr})...`);
-        const toDateSelector = '#ctl00_ContentPlaceHolder1_txtToDate';
-        await page.waitForSelector(toDateSelector);
-        await page.click(toDateSelector, { clickCount: 3 }); // เลือกทั้งหมดในช่อง
-        await page.keyboard.press('Backspace');
-        await page.type(toDateSelector, toDateStr, { delay: 50 });
+        // Backspace loop (15 times)
+        console.log('      Clearing From Date (Backspace x15)...');
+        for(let i=0; i<15; i++) {
+            await page.keyboard.press('Backspace');
+        }
+        await new Promise(r => setTimeout(r, 300));
+
+        // Type '01'
+        console.log("      Typing '01'...");
+        await page.keyboard.type('01', { delay: 100 }); // พิมพ์ข้อความ 01
+        await new Promise(r => setTimeout(r, 300));
+
+        // Press Tab
+        console.log("      Pressing Tab...");
         await page.keyboard.press('Tab');
+        await new Promise(r => setTimeout(r, 1000));
+
+
+        // --- 3.4 TO Date Input Sequence ---
+        console.log('   Handling "To Date" Input...');
+        const toDateSelector = '#ctl00_ContentPlaceHolder1_txtToDate';
+        // Click Offset x: 185, y: 14
+        await page.click(toDateSelector, { offset: { x: 185, y: 14 } });
         await new Promise(r => setTimeout(r, 500));
+
+        // Backspace loop (4 times)
+        console.log('      Clearing To Date (Backspace x4)...');
+        for(let i=0; i<4; i++) {
+            await page.keyboard.press('Backspace');
+        }
+        await new Promise(r => setTimeout(r, 300));
+
+        // Press Tab
+        console.log("      Pressing Tab...");
+        await page.keyboard.press('Tab');
+        await new Promise(r => setTimeout(r, 1000));
+        
+        await takeSnap('04_form_filled_updated.png');
 
         // ---------------------------------------------------------
         // 4. Generate Report (Click Show Report)
@@ -185,8 +204,8 @@ const WEB_CONFIG = {
         
         // คลิกปุ่มแสดงรายงาน (Offset x: 65, y: 16)
         const showReportBtn = '#ctl00_ContentPlaceHolder1_lnkShowReport';
-        await page.waitForSelector(showReportBtn, { visible: true });
-        await page.click(showReportBtn);
+        await page.waitForSelector(showReportBtn);
+        await page.click(showReportBtn, { offset: { x: 65, y: 16 } });
         
         console.log('   Click command sent. Waiting for tab...');
         
