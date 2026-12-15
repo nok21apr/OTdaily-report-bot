@@ -40,6 +40,13 @@ const WEB_CONFIG = {
     });
 
     let page = await browser.newPage();
+        // 1. ดักจับ Error ที่ซ่อนอยู่ในหน้าเว็บ (Console & Network Failed)
+    page.on('console', msg => {
+        if (msg.type() === 'error') console.log('🔴 WEB CONSOLE ERROR:', msg.text());
+    });
+    page.on('requestfailed', request => {
+        console.log('🟠 NETWORK FAILED:', request.url(), request.failure()?.errorText);
+    });
 
     // ฟังก์ชั่นช่วยถ่ายรูป Debug
     const takeSnap = async (name) => {
@@ -62,48 +69,59 @@ const WEB_CONFIG = {
         console.log('🚀 Starting process...');
 
         // ---------------------------------------------------------
-        // 1. Login Process
-        // ---------------------------------------------------------
-        console.log('🔑 Logging in...');
-        await page.goto('https://leave.ttkasia.co.th/Login/Login.aspx', { waitUntil: 'networkidle2', timeout: 60000 });
-        
-        await page.waitForSelector('#txtUsername', { visible: true });
-        await page.type('#txtUsername', WEB_CONFIG.user.trim(), { delay: 50 });
-        await page.type('#txtPassword', WEB_CONFIG.pass.trim(), { delay: 50 });
-        
-        await Promise.all([
-            page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }),
-            page.keyboard.press('Enter')
-        ]);
-        console.log('✅ Login Success');
+    // Step 1: ตรวจสอบหน้า Login แรกสุด
+    // ---------------------------------------------------------
+    console.log('🔑 Step 1.1: Opening Login Page...');
+    await page.goto('https://leave.ttkasia.co.th/Login/Login.aspx', { waitUntil: 'networkidle2', timeout: 60000 });
+    await takeSnap('01_login_page_loaded.png'); // <-- เช็กว่าหน้า Login มีตัวหนังสือไหม
 
-        // ---------------------------------------------------------
-        // 2. Navigation (Original Method)
-        // ---------------------------------------------------------
-        console.log('📂 Navigating to Report (Original Method)...');
-        
-        const imgLeaveSelector = '#ctl00_ContentPlaceHolder1_imgLeave';
-        if (await page.$(imgLeaveSelector)) {
-            await Promise.all([
-                page.waitForNavigation({ waitUntil: 'networkidle2' }),
-                page.click(imgLeaveSelector)
-            ]);
-        }
+    await page.waitForSelector('#txtUsername', { visible: true });
+    await page.type('#txtUsername', WEB_CONFIG.user.trim(), { delay: 50 });
+    await page.type('#txtPassword', WEB_CONFIG.pass.trim(), { delay: 50 });
+    await takeSnap('01_login_filled.png'); // <-- เช็กก่อนกด Enter
 
-        const parentMenuSelector = '#ctl00_Report_Menu > a';
-        await page.waitForSelector(parentMenuSelector, { visible: true, timeout: 30000 });
-        await page.click(parentMenuSelector);
-        await new Promise(r => setTimeout(r, 1000));
+    console.log('🔑 Step 1.2: Submitting Login...');
+    await Promise.all([
+        page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }),
+        page.keyboard.press('Enter')
+    ]);
+    console.log('   Current URL after login:', page.url());
+    await takeSnap('02_after_login.png'); // <-- เช็กทันทีหลัง Login ว่าชื่อผู้ใช้ขึ้นมุมขวาบนไหม
 
-        const subMenuSelector = '#ctl00_Report_Menu > ul a'; 
-        await page.waitForSelector(subMenuSelector, { visible: true });
+    // ---------------------------------------------------------
+    // Step 2: ตรวจสอบหลังคลิกเข้าเมนู Report
+    // ---------------------------------------------------------
+    const imgLeaveSelector = '#ctl00_ContentPlaceHolder1_imgLeave';
+    if (await page.$(imgLeaveSelector)) {
         await Promise.all([
             page.waitForNavigation({ waitUntil: 'networkidle2' }),
-            page.click(subMenuSelector)
+            page.click(imgLeaveSelector)
         ]);
+        await takeSnap('02_after_imgLeave.png'); // <-- เช็กหน้าเมนูหลัก
+    }
 
-        console.log('✅ Arrived at Report Page.');
-        await takeSnap('03_arrived_report.png');
+    const parentMenuSelector = '#ctl00_Report_Menu > a';
+    await page.waitForSelector(parentMenuSelector, { visible: true, timeout: 30000 });
+    await page.click(parentMenuSelector);
+    await new Promise(r => setTimeout(r, 1000));
+
+    const subMenuSelector = '#ctl00_Report_Menu > ul a'; 
+    await page.waitForSelector(subMenuSelector, { visible: true });
+    await Promise.all([
+        page.waitForNavigation({ waitUntil: 'networkidle2' }),
+        page.click(subMenuSelector)
+    ]);
+
+    console.log('   Current URL at Report:', page.url());
+    await takeSnap('03_arrived_report.png');
+    
+    // เช็กเนื้อหาใน Dropdown แรกสุดว่ามี text จริงหรือไม่
+    const dropdownDebug = await page.evaluate(() => {
+        const sel = document.querySelector('#ctl00_ContentPlaceHolder1_ddlDoctype');
+        if (!sel) return 'Dropdown NOT FOUND';
+        return Array.from(sel.options).map((o, idx) => `[${idx}] val="${o.value}" text="${o.text.trim()}"`);
+    });
+    console.log('📋 Dropdown 1 Options:', dropdownDebug);
 
         // ---------------------------------------------------------
         // 3. Fill Form (UPDATED: Step 3.1 & 3.2 with New Offsets)
