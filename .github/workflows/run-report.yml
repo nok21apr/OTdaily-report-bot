@@ -35,7 +35,13 @@ jobs:
         run: |
           npm install puppeteer nodemailer xlsx dotenv
 
-      # 4. รันสคริปต์บอท (อย่าลืมแก้ชื่อไฟล์ให้ตรงกับที่คุณอัปโหลด)
+      # 4. ติดตั้งฟอนต์ภาษาไทยสำหรับแสดงผลใน Headless Browser
+      - name: Install Thai Fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-thai-tlwg
+
+      # 5. รันสคริปต์บอท (อย่าลืมแก้ชื่อไฟล์ให้ตรงกับที่คุณอัปโหลด)
       - name: Run Report Script
         run: node script.js
         env:
@@ -46,7 +52,7 @@ jobs:
           WEB_PASS: ${{ secrets.WEB_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
         
-      # 5. เก็บรูปภาพ Screenshot (ทำงานเสมอ แม้สคริปต์จะ Error)
+      # 6. เก็บรูปภาพ Screenshot (ทำงานเสมอ แม้สคริปต์จะ Error)
       - name: Upload Debug Screenshots
         if: always() 
         uses: actions/upload-artifact@v4
