@@ -32,15 +32,21 @@ const WEB_CONFIG = {
     if (fs.existsSync(downloadPath)) fs.rmSync(downloadPath, { recursive: true, force: true });
     fs.mkdirSync(downloadPath);
 
-    // [CONFIG] เพิ่ม Timeout ให้นานขึ้น
+    // [CONFIG] เพิ่ม Timeout และปิด Popup Blocker เพื่อไม่ให้บล็อก Tab รายงานหลัง PostBack
     const browser = await puppeteer.launch({
         headless: "new",
         protocolTimeout: 300000, 
-        args: ['--no-sandbox', '--disable-setuid-sandbox']
+        args: [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-popup-blocking',
+            '--lang=th-TH'
+        ]
     });
 
     let page = await browser.newPage();
-        // 1. ดักจับ Error ที่ซ่อนอยู่ในหน้าเว็บ (Console & Network Failed)
+
+    // ดักจับ Error ที่ซ่อนอยู่ในหน้าเว็บ
     page.on('console', msg => {
         if (msg.type() === 'error') console.log('🔴 WEB CONSOLE ERROR:', msg.text());
     });
@@ -57,7 +63,6 @@ const WEB_CONFIG = {
 
     try {
         await page.emulateTimezone('Asia/Bangkok');
-        // ปรับ Viewport ตาม Code ที่ท่านบันทึกมา (928x791)
         await page.setViewport({ width: 928, height: 791 }); 
 
         const client = await page.target().createCDPSession();
@@ -69,70 +74,61 @@ const WEB_CONFIG = {
         console.log('🚀 Starting process...');
 
         // ---------------------------------------------------------
-    // Step 1: ตรวจสอบหน้า Login แรกสุด
-    // ---------------------------------------------------------
-    console.log('🔑 Step 1.1: Opening Login Page...');
-    await page.goto('https://leave.ttkasia.co.th/Login/Login.aspx', { waitUntil: 'networkidle2', timeout: 60000 });
-    await takeSnap('01_login_page_loaded.png'); // <-- เช็กว่าหน้า Login มีตัวหนังสือไหม
+        // Step 1: Login Process
+        // ---------------------------------------------------------
+        console.log('🔑 Step 1.1: Opening Login Page...');
+        await page.goto('https://leave.ttkasia.co.th/Login/Login.aspx', { waitUntil: 'networkidle2', timeout: 60000 });
+        await takeSnap('01_login_page_loaded.png');
 
-    await page.waitForSelector('#txtUsername', { visible: true });
-    await page.type('#txtUsername', WEB_CONFIG.user.trim(), { delay: 50 });
-    await page.type('#txtPassword', WEB_CONFIG.pass.trim(), { delay: 50 });
-    await takeSnap('01_login_filled.png'); // <-- เช็กก่อนกด Enter
+        await page.waitForSelector('#txtUsername', { visible: true });
+        await page.type('#txtUsername', WEB_CONFIG.user.trim(), { delay: 50 });
+        await page.type('#txtPassword', WEB_CONFIG.pass.trim(), { delay: 50 });
+        await takeSnap('01_login_filled.png');
 
-    console.log('🔑 Step 1.2: Submitting Login...');
-    await Promise.all([
-        page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }),
-        page.keyboard.press('Enter')
-    ]);
-    console.log('   Current URL after login:', page.url());
-    await takeSnap('02_after_login.png'); // <-- เช็กทันทีหลัง Login ว่าชื่อผู้ใช้ขึ้นมุมขวาบนไหม
+        console.log('🔑 Step 1.2: Submitting Login...');
+        await Promise.all([
+            page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 60000 }),
+            page.keyboard.press('Enter')
+        ]);
+        console.log('   Current URL after login:', page.url());
+        await takeSnap('02_after_login.png');
 
-    // ---------------------------------------------------------
-    // Step 2: ตรวจสอบหลังคลิกเข้าเมนู Report
-    // ---------------------------------------------------------
-    const imgLeaveSelector = '#ctl00_ContentPlaceHolder1_imgLeave';
-    if (await page.$(imgLeaveSelector)) {
+        // ---------------------------------------------------------
+        // Step 2: Navigation to Report Page
+        // ---------------------------------------------------------
+        const imgLeaveSelector = '#ctl00_ContentPlaceHolder1_imgLeave';
+        if (await page.$(imgLeaveSelector)) {
+            await Promise.all([
+                page.waitForNavigation({ waitUntil: 'networkidle2' }),
+                page.click(imgLeaveSelector)
+            ]);
+            await takeSnap('02_after_imgLeave.png');
+        }
+
+        const parentMenuSelector = '#ctl00_Report_Menu > a';
+        await page.waitForSelector(parentMenuSelector, { visible: true, timeout: 30000 });
+        await page.click(parentMenuSelector);
+        await new Promise(r => setTimeout(r, 1000));
+
+        const subMenuSelector = '#ctl00_Report_Menu > ul a'; 
+        await page.waitForSelector(subMenuSelector, { visible: true });
         await Promise.all([
             page.waitForNavigation({ waitUntil: 'networkidle2' }),
-            page.click(imgLeaveSelector)
+            page.click(subMenuSelector)
         ]);
-        await takeSnap('02_after_imgLeave.png'); // <-- เช็กหน้าเมนูหลัก
-    }
 
-    const parentMenuSelector = '#ctl00_Report_Menu > a';
-    await page.waitForSelector(parentMenuSelector, { visible: true, timeout: 30000 });
-    await page.click(parentMenuSelector);
-    await new Promise(r => setTimeout(r, 1000));
-
-    const subMenuSelector = '#ctl00_Report_Menu > ul a'; 
-    await page.waitForSelector(subMenuSelector, { visible: true });
-    await Promise.all([
-        page.waitForNavigation({ waitUntil: 'networkidle2' }),
-        page.click(subMenuSelector)
-    ]);
-
-    console.log('   Current URL at Report:', page.url());
-    await takeSnap('03_arrived_report.png');
-    
-    // เช็กเนื้อหาใน Dropdown แรกสุดว่ามี text จริงหรือไม่
-    const dropdownDebug = await page.evaluate(() => {
-        const sel = document.querySelector('#ctl00_ContentPlaceHolder1_ddlDoctype');
-        if (!sel) return 'Dropdown NOT FOUND';
-        return Array.from(sel.options).map((o, idx) => `[${idx}] val="${o.value}" text="${o.text.trim()}"`);
-    });
-    console.log('📋 Dropdown 1 Options:', dropdownDebug);
+        console.log('   Current URL at Report:', page.url());
+        await takeSnap('03_arrived_report.png');
 
         // ---------------------------------------------------------
-        // 3. Fill Form (UPDATED: Step 3.1 & 3.2 with New Offsets)
+        // 3. Fill Form
         // ---------------------------------------------------------
-        console.log('📝 Filling form using updated logic...');
+        console.log('📝 Filling form...');
         
         // --- 3.1 Select Doctype = "เอกสารขออนุมัติล่วงเวลา" ---
         const ddlDoctype = '#ctl00_ContentPlaceHolder1_ddlDoctype';
         await page.waitForSelector(ddlDoctype);
         
-        // Function to select option by text content
         await page.evaluate((selector, textToFind) => {
             const select = document.querySelector(selector);
             const options = Array.from(select.options);
@@ -143,7 +139,7 @@ const WEB_CONFIG = {
             }
         }, ddlDoctype, "เอกสารขออนุมัติล่วงเวลา");
         
-        await new Promise(r => setTimeout(r, 1000)); // รอโหลดหลังจากเลือก
+        await new Promise(r => setTimeout(r, 1500));
 
         // --- 3.2 Select OT = "รายงานรายละเอียดขออนุมัติใบโอทีของพนักงาน" ---
         const ddlOt = '#ctl00_ContentPlaceHolder1_ddlOt';
@@ -160,23 +156,32 @@ const WEB_CONFIG = {
                 }
             }, ddlOt, "รายงานรายละเอียดขออนุมัติใบโอทีของพนักงาน");
             
-            await new Promise(r => setTimeout(r, 1000));
+            await new Promise(r => setTimeout(r, 1500));
         }
 
-
-        // --- 3.3 & 3.4 คำนวณวันที่เป็นปี พ.ศ. (DD/MM/BBBB) ---
+        // --- 3.3 & 3.4 คำนวณวันที่เป็นปี พ.ศ. (DD/MM/BBBB) และอัปเดตผ่าน jQuery Datepicker ---
         const now = new Date();
         const dd = String(now.getDate()).padStart(2, '0');
         const mm = String(now.getMonth() + 1).padStart(2, '0');
         const yyyyTH = now.getFullYear() + 543; // แปลง 2026 -> 2569
 
-        const fromDateStr = `01/${mm}/${yyyyTH}`; // 01/12/2569
-        const toDateStr = `${dd}/${mm}/${yyyyTH}`; // 15/12/2569
+        const fromDateStr = `01/${mm}/${yyyyTH}`;
+        const toDateStr = `${dd}/${mm}/${yyyyTH}`;
 
-        console.log(`   Setting dates: ${fromDateStr} to ${toDateStr}`);
+        console.log(`   Setting dates via Datepicker: ${fromDateStr} to ${toDateStr}`);
         await page.evaluate((fromVal, toVal) => {
-            const fromEl = document.querySelector('#ctl00_ContentPlaceHolder1_txtFromDate');
-            const toEl = document.querySelector('#ctl00_ContentPlaceHolder1_txtToDate');
+            const fromSelector = '#ctl00_ContentPlaceHolder1_txtFromDate';
+            const toSelector = '#ctl00_ContentPlaceHolder1_txtToDate';
+
+            // อัปเดตผ่าน jQuery UI Datepicker (hasDatepicker)
+            if (window.jQuery) {
+                window.jQuery(fromSelector).datepicker('setDate', fromVal);
+                window.jQuery(toSelector).datepicker('setDate', toVal);
+            }
+
+            // อัปเดตค่าใน input และยิง event change ควบคู่กัน
+            const fromEl = document.querySelector(fromSelector);
+            const toEl = document.querySelector(toSelector);
             if (fromEl) {
                 fromEl.value = fromVal;
                 fromEl.dispatchEvent(new Event('change', { bubbles: true }));
@@ -186,30 +191,45 @@ const WEB_CONFIG = {
                 toEl.dispatchEvent(new Event('change', { bubbles: true }));
             }
         }, fromDateStr, toDateStr);
+
         await new Promise(r => setTimeout(r, 1000));
+        await takeSnap('04_form_filled_updated.png');
 
         // ---------------------------------------------------------
-        // 4. Generate Report (Click Show Report)
+        // 4. Generate Report (Click Show Report Submit Button)
         // ---------------------------------------------------------
         console.log('⏳ Generating Report...');
-        
-        // เตรียมจับ Tab ใหม่
-        const newPagePromise = new Promise(x => browser.once('targetcreated', target => x(target.page())));
-        
-        // คลิกปุ่มแสดงรายงาน (Offset x: 65, y: 16)
+
+        // ดักจับกรณีเว็บขึ้น Alert แจ้งเตือน
+        page.on('dialog', async dialog => {
+            console.log('⚠️ Web Alert Message:', dialog.message());
+            await dialog.accept();
+        });
+
+        // เตรียมจับ Tab ใหม่ (พร้อม Timeout 30 วินาที)
+        const newPagePromise = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('Report tab did not open within 30s!')), 30000);
+            browser.on('targetcreated', async target => {
+                if (target.type() === 'page') {
+                    clearTimeout(timer);
+                    resolve(await target.page());
+                }
+            });
+        });
+
+        // คลิกปุ่ม Submit ตรงกลางปุ่ม (ไม่ใส่ offset)
         const showReportBtn = '#ctl00_ContentPlaceHolder1_lnkShowReport';
-        await page.waitForSelector(showReportBtn);
-        await page.click(showReportBtn, { offset: { x: 65, y: 16 } });
-        
-        console.log('   Click command sent. Waiting for tab...');
-        
+        await page.waitForSelector(showReportBtn, { visible: true });
+        await page.click(showReportBtn);
+        console.log('   Click command sent. Waiting for ReportView tab...');
+
         const reportPage = await newPagePromise;
         if (!reportPage) throw new Error("Report tab did not open!");
-        
+
         console.log('✅ Switched to New Report Tab');
         await reportPage.bringToFront();
         await reportPage.setViewport({ width: 928, height: 791 }); 
-        
+
         // รอโหลด Crystal Report
         console.log('   Waiting 20s for Crystal Report Iframe...');
         await new Promise(r => setTimeout(r, 20000));
@@ -222,13 +242,13 @@ const WEB_CONFIG = {
         });
 
         // ---------------------------------------------------------
-        // 5. Crystal Report Export (New Recorder Sequence)
+        // 5. Crystal Report Export
         // ---------------------------------------------------------
-        console.log('💾 Handling Crystal Report Export (New Recorder Sequence)...');
+        console.log('💾 Handling Crystal Report Export...');
 
-        // 1. คลิกไอคอน Export (รูปเครื่องพิมพ์/ส่งออก)
+        // 1. คลิกไอคอน Export
         console.log('   1. Clicking Export Icon...');
-        const exportIconSelector = '[id$="_toptoolbar_export"]'; // Selector แบบยืดหยุ่น (Ends with)
+        const exportIconSelector = '[id$="_toptoolbar_export"]';
         try {
             await reportPage.waitForSelector(exportIconSelector, { timeout: 10000 });
             await reportPage.click(exportIconSelector, { offset: { x: 5, y: 7 } });
@@ -236,35 +256,30 @@ const WEB_CONFIG = {
             console.log('      ⚠️ Standard selector failed, trying aria-label...');
             await reportPage.click('#IconImg_รายงานรายละเอียดขออนุมัติใบโอทีของพนักงาน_toptoolbar_export');
         }
-        await new Promise(r => setTimeout(r, 2000)); // รอ Dialog เด้ง
+        await new Promise(r => setTimeout(r, 2000));
 
         // 2. Keyboard Navigation (Tab -> Enter -> Tab x3 -> Enter)
         console.log('   2. Navigating Export Options (Tab/Enter Sequence)...');
-        
-        // Tab -> Enter (เปิด List Format?)
         await reportPage.keyboard.press('Tab'); await new Promise(r => setTimeout(r, 500));
         await reportPage.keyboard.press('Enter'); await new Promise(r => setTimeout(r, 2000));
 
-        // Tab x3 (เลือก Excel Data Only?)
         for(let i=0; i<3; i++) {
             await reportPage.keyboard.press('Tab');
             await new Promise(r => setTimeout(r, 500));
         }
 
-        // Enter (ยืนยัน Format)
         await reportPage.keyboard.press('Enter');
         await new Promise(r => setTimeout(r, 2000));
 
         // 3. คลิกปุ่ม Export Final Submit
         console.log('   3. Clicking Final Export Button...');
         const submitBtnSelector = '[id$="_dialog_submitBtn"]'; 
-        
         try {
             await reportPage.waitForSelector(submitBtnSelector, { timeout: 10000 });
             await reportPage.click(submitBtnSelector, { offset: { x: 12, y: 1 } });
         } catch (e) {
-             console.log('      ⚠️ Submit button selector failed, trying fallback...');
-             await reportPage.keyboard.press('Enter');
+            console.log('      ⚠️ Submit button selector failed, trying fallback...');
+            await reportPage.keyboard.press('Enter');
         }
         
         console.log('      Export sequence completed. Waiting for download...');
@@ -274,7 +289,6 @@ const WEB_CONFIG = {
         // ---------------------------------------------------------
         console.log('⬇️ Waiting for file...');
         let downloadedFile;
-        // รอสูงสุด 5 นาที
         for (let i = 0; i < 300; i++) { 
             await new Promise(r => setTimeout(r, 1000));
             if (fs.existsSync(downloadPath)) {
